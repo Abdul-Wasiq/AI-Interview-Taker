@@ -9,6 +9,7 @@ from google.genai import types
 from dotenv import load_dotenv
 from Problem_Task import generate_coding_problem
 from bucket_sampler import BucketSampler
+from feedback_generator import generate_feedback
 
 load_dotenv()
 
@@ -500,6 +501,8 @@ async def handle_voice_interview(websocket: WebSocket):
     interview_ended = False
     needs_opening_trigger = True
     code_challenge_open = False
+    prior_problems = []  # every {"title", "description"} generated this session — passed to
+                          # generate_coding_problem() so Groq never regenerates a duplicate
 
     candidate_buffer = []
     ai_buffer = []
@@ -571,7 +574,7 @@ async def handle_voice_interview(websocket: WebSocket):
                     )
 
                 async def stream_ai_to_browser():
-                    nonlocal resumption_handle, go_away_triggered, interview_ended, code_challenge_open
+                    nonlocal resumption_handle, go_away_triggered, interview_ended, code_challenge_open, prior_problems
                     while True:
                         async for response in session.receive():
                             if response.session_resumption_update:
@@ -612,8 +615,17 @@ async def handle_voice_interview(websocket: WebSocket):
                                                         response={
                                                             "status": "blocked_challenge_already_open",
                                                             "instruction": (
-                                                                "A coding challenge is still open. Remember COMPILER MODE rules. "
-                                                                "Wait for the candidate to click submit or tell them to click submit."
+                                                                "This tool call was BLOCKED - a coding challenge is still open on the "
+                                                                "candidate's screen and nothing changed. You are STRICTLY FORBIDDEN from "
+                                                                "saying anything that implies otherwise: do NOT say you're getting them a "
+                                                                "fresh/new/different problem, do NOT apologize for a 'glitch' or 'technical "
+                                                                "issue', and do NOT suggest submitting empty just to move on. The problem "
+                                                                "on their screen is unchanged and still needs a real Submit. If the "
+                                                                "candidate says it looks like a duplicate or repeat, do not agree or "
+                                                                "apologize for that either - simply say something like 'This is still the "
+                                                                "current problem - go ahead and work through it, then hit Submit when "
+                                                                "you're ready' and wait. You may NOT move on until the exact system "
+                                                                "message '[The candidate has just clicked SUBMIT]' arrives."
                                                             ),
                                                         },
                                                     )
@@ -659,7 +671,7 @@ async def handle_voice_interview(websocket: WebSocket):
 
                                         try:
                                             problem = await asyncio.to_thread(
-                                                generate_coding_problem, context_summary
+                                                generate_coding_problem, context_summary, prior_problems
                                             )
                                             print("🧩 Groq generated problem:")
                                             print(f"   Title:      {problem.get('title')}")
@@ -667,6 +679,15 @@ async def handle_voice_interview(websocket: WebSocket):
                                             print(f"   Difficulty: {problem.get('difficulty')}")
                                             print(f"   Description: {problem.get('description')}")
                                             print(f"   Starter code:\n{problem.get('starter_code')}\n")
+
+                                            # Record so the NEXT call knows not to repeat this one.
+                                            # Capped at the last 10 so an open-ended Playground
+                                            # session doesn't blow up the prompt size over time.
+                                            prior_problems.append({
+                                                "title": problem.get("title", ""),
+                                                "description": problem.get("description", ""),
+                                            })
+                                            prior_problems = prior_problems[-10:]
 
                                             await websocket.send_text(json.dumps({
                                                 "type": "code_challenge",
@@ -757,6 +778,12 @@ async def handle_voice_interview(websocket: WebSocket):
                                 submitted_code = payload.get("code", "")
                                 print(f"\n📝 Candidate submitted code:\n{submitted_code}\n")
 
+                                # Tagged as "candidate_code", distinct from plain "candidate"
+                                # speech, so generate_feedback() knows to grade this against
+                                # the code rubric (correctness/edge cases/complexity) rather
+                                # than the verbal-answer rubric.
+                                transcript_log.append(("candidate_code", submitted_code))
+
                                 code_challenge_open = False
 
                                 await session.send_client_content(
@@ -814,9 +841,22 @@ async def handle_voice_interview(websocket: WebSocket):
         print("FULL INTERVIEW TRANSCRIPT")
         print("=" * 60)
         for speaker, line in transcript_log:
-            label = "Candidate" if speaker == "candidate" else "Interviewer"
+            label = "Candidate" if speaker == "candidate" else ("Candidate (code)" if speaker == "candidate_code" else "Interviewer")
             print(f"[{label}] {line}")
         print("=" * 60 + "\n")
+
+        try:
+            feedback = await asyncio.to_thread(
+                generate_feedback, transcript_log, mode, language, role, difficulty_level
+            )
+            print(f"📊 Feedback generated: {len(feedback.get('questions', []))} questions graded")
+            await websocket.send_text(json.dumps({"type": "feedback", "data": feedback}))
+        except Exception as feedback_error:
+            print(f"⚠️ Feedback generation failed: {feedback_error}")
+            try:
+                await websocket.send_text(json.dumps({"type": "feedback_failed"}))
+            except Exception:
+                pass
 
     if interview_ended:
         try:

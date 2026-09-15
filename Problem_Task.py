@@ -38,6 +38,11 @@ Your problem must:
   psycopg2 basics to implement a connection pool — ask them to write a basic query function instead).
 - Be self-contained — a candidate should be able to start coding from the description alone,
   with no need for external context they don't already have.
+- Be GENUINELY DIFFERENT from every problem already given in this session (a list of prior titles
+  and descriptions will be provided, if any exist). "Different" means a different underlying task,
+  not just a reworded title — if the same topic comes up again (e.g. sliding window requested a
+  second time), invent a new scenario or constraint (different input shape, an added edge case
+  requirement, a different but related sub-problem) rather than restating the same problem.
 
 Respond ONLY with a JSON object in exactly this format, no other text:
 {
@@ -50,22 +55,38 @@ Respond ONLY with a JSON object in exactly this format, no other text:
 """
 
 
-def generate_coding_problem(conversation_summary: str) -> dict:
+def generate_coding_problem(conversation_summary: str, prior_problems: list[dict] | None = None) -> dict:
     """
     Takes a short summary of recent interview conversation (ideally including
     a read on the candidate's demonstrated confidence, not just topics named)
     and returns a structured coding problem dict:
         {title, description, language, starter_code, difficulty}
 
+    prior_problems: list of {"title": ..., "description": ...} dicts for every
+    problem already generated this session, so Groq never regenerates the same
+    (or a trivially reworded) problem — this is the actual fix for the
+    duplicate-problem bug, where the AI ended up serving the identical sliding
+    window problem twice in one session and then had no clean way to recover.
+
     Raises on failure (bad JSON, API error) — caller (gemini.py) is
     responsible for deciding what to do if problem generation fails
     (e.g. tell the candidate something went wrong and skip the coding round).
     """
+    user_content = f"Conversation summary: {conversation_summary}"
+    if prior_problems:
+        prior_list = "\n".join(
+            f"- \"{p['title']}\": {p['description']}" for p in prior_problems
+        )
+        user_content += (
+            f"\n\nPROBLEMS ALREADY GIVEN THIS SESSION (do not repeat these, or anything "
+            f"functionally equivalent, even if the topic is the same):\n{prior_list}"
+        )
+
     completion = _groq_client.chat.completions.create(
         model=GROQ_MODEL,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"Conversation summary: {conversation_summary}"},
+            {"role": "user", "content": user_content},
         ],
         response_format={"type": "json_object"},
         temperature=0.8,
@@ -83,3 +104,10 @@ if __name__ == "__main__":
         "Candidate is a Python backend developer, seemed confident about FastAPI routing."
     )
     print(json.dumps(test, indent=2))
+    # Second call, simulating a repeat request on the same topic — should come
+    # back genuinely different from the first, not a reworded duplicate.
+    test2 = generate_coding_problem(
+        "Candidate wants another problem on the same topic.",
+        prior_problems=[{"title": test["title"], "description": test["description"]}],
+    )
+    print(json.dumps(test2, indent=2))

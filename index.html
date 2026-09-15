@@ -478,6 +478,61 @@
             background: #ea4335;
         }
         #end-call-btn:hover { background: #d33426; }
+
+        /* ---------------- Feedback screen ---------------- */
+        #feedback-screen {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: #121212;
+            overflow-y: auto;
+            padding: 40px 20px 80px;
+            z-index: 500;
+        }
+        #feedback-screen.visible { display: block; }
+
+        .feedback-inner { max-width: 800px; margin: 0 auto; text-align: left; }
+        .feedback-inner h2 { text-align: center; margin-bottom: 4px; }
+        .feedback-subtitle { text-align: center; color: #9ca3af; margin-bottom: 32px; }
+
+        .feedback-cards-row {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 36px;
+        }
+        .feedback-card {
+            flex: 1 1 180px;
+            background: #1e1e1e;
+            border: 1px solid #2a2a2a;
+            border-radius: 10px;
+            padding: 18px;
+        }
+        .feedback-card .score { font-size: 32px; font-weight: 700; }
+        .feedback-card .score-max { font-size: 15px; color: #9ca3af; font-weight: 400; }
+        .feedback-card .cat-name { font-size: 13px; color: #d1d5db; margin-top: 2px; margin-bottom: 10px; }
+        .feedback-card .bar-track { background: #333; border-radius: 999px; height: 6px; overflow: hidden; margin-bottom: 10px; }
+        .feedback-card .bar-fill { height: 100%; border-radius: 999px; }
+        .feedback-card .cat-summary { font-size: 12px; color: #9ca3af; line-height: 1.4; }
+
+        .feedback-question-row {
+            background: #1e1e1e;
+            border: 1px solid #2a2a2a;
+            border-radius: 10px;
+            padding: 16px 18px;
+            margin-bottom: 12px;
+        }
+        .verdict-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+        .verdict-dot.green { background: #4ade80; }
+        .verdict-dot.yellow { background: #fde047; }
+        .verdict-dot.red { background: #f87171; }
+        .feedback-question-row .q-category { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #9ca3af; margin-bottom: 4px; }
+        .feedback-question-row .q-text { font-weight: 600; margin-bottom: 10px; }
+        .feedback-question-row .q-block { margin-bottom: 6px; font-size: 14px; line-height: 1.5; }
+        .feedback-question-row .q-block b { color: #d1d5db; }
+        .feedback-question-row .q-why { color: #fca5a5; }
+
+        .feedback-empty-state { text-align: center; color: #9ca3af; padding: 60px 20px; }
     </style>
 </head>
 <body>
@@ -540,6 +595,18 @@
     </div>
 
     <!-- ================= Call screen (Google Meet-style) ================= -->
+    <div id="feedback-screen">
+        <div class="feedback-inner">
+            <h2>Interview Feedback</h2>
+            <p class="feedback-subtitle" id="feedback-subtitle">Here's how you did, question by question.</p>
+            <div id="feedback-cards-row" class="feedback-cards-row"></div>
+            <div id="feedback-questions-list"></div>
+            <div style="text-align:center; margin-top: 20px;">
+                <button onclick="closeFeedbackScreen()">Back to Setup</button>
+            </div>
+        </div>
+    </div>
+
     <div id="call-screen">
         <div id="call-topbar">
             <div id="call-timer-group">
@@ -646,6 +713,7 @@
     let micProcessor;
     let micMuted = false;
     let speakingTimeout = null;
+    let pendingFeedback = null;  // set when a "feedback" message arrives, consumed on __INTERVIEW_ENDED__
 
     // ================= Voice picker =================
     // index.html is opened directly as a local file (file://), same reason the
@@ -1068,7 +1136,13 @@
             } else if (typeof event.data === "string") {
                 if (event.data === "__INTERVIEW_ENDED__") {
                     const remainingMs = Math.max(0, (nextStartTime - playCtx.currentTime) * 1000) + 300;
-                    setTimeout(() => shutdownEverything("Interview ended. Thanks for chatting!"), remainingMs);
+                    setTimeout(() => {
+                        shutdownEverything("Interview ended. Thanks for chatting!");
+                        if (pendingFeedback) {
+                            renderFeedback(pendingFeedback);
+                            document.getElementById("feedback-screen").classList.add("visible");
+                        }
+                    }, remainingMs);
                 }
                 try {
                     const payload = JSON.parse(event.data);
@@ -1078,6 +1152,10 @@
                         renderProblem(payload.problem);
                     } else if (payload.type === "code_challenge_failed") {
                         hidePopup();
+                    } else if (payload.type === "feedback") {
+                        pendingFeedback = payload.data;
+                    } else if (payload.type === "feedback_failed") {
+                        pendingFeedback = { failed: true };
                     }
                 } catch (e) {
                 }
@@ -1156,6 +1234,123 @@
             monacoEditorInstance.dispose();
             monacoEditorInstance = null;
         }
+    }
+
+    function closeFeedbackScreen() {
+        document.getElementById("feedback-screen").classList.remove("visible");
+        pendingFeedback = null;
+    }
+
+    function scoreColor(score) {
+        if (score >= 75) return "#4ade80";
+        if (score >= 45) return "#fde047";
+        return "#f87171";
+    }
+
+    function renderFeedback(feedback) {
+        const cardsRow = document.getElementById("feedback-cards-row");
+        const questionsList = document.getElementById("feedback-questions-list");
+        const subtitle = document.getElementById("feedback-subtitle");
+        cardsRow.innerHTML = "";
+        questionsList.innerHTML = "";
+
+        if (feedback.failed) {
+            subtitle.textContent = "Feedback couldn't be generated for this session, sorry about that.";
+            questionsList.innerHTML = '<div class="feedback-empty-state">Try another session — your interview itself still went fine, this is just the scoring step.</div>';
+            return;
+        }
+        if (feedback.insufficient_data || !feedback.questions || feedback.questions.length === 0) {
+            subtitle.textContent = "Not enough of the interview happened to generate feedback.";
+            questionsList.innerHTML = '<div class="feedback-empty-state">Try a full session next time for a real breakdown.</div>';
+            return;
+        }
+
+        subtitle.textContent = "Here's how you did, question by question.";
+
+        (feedback.categories || []).forEach(cat => {
+            const card = document.createElement("div");
+            card.className = "feedback-card";
+            const color = scoreColor(cat.score);
+
+            const scoreEl = document.createElement("div");
+            scoreEl.className = "score";
+            scoreEl.style.color = color;
+            scoreEl.textContent = cat.score;
+            const maxEl = document.createElement("span");
+            maxEl.className = "score-max";
+            maxEl.textContent = " / 100";
+            scoreEl.appendChild(maxEl);
+
+            const nameEl = document.createElement("div");
+            nameEl.className = "cat-name";
+            nameEl.textContent = cat.name;
+
+            const barTrack = document.createElement("div");
+            barTrack.className = "bar-track";
+            const barFill = document.createElement("div");
+            barFill.className = "bar-fill";
+            barFill.style.width = Math.max(0, Math.min(100, cat.score)) + "%";
+            barFill.style.background = color;
+            barTrack.appendChild(barFill);
+
+            const summaryEl = document.createElement("div");
+            summaryEl.className = "cat-summary";
+            summaryEl.textContent = cat.summary || "";
+
+            card.appendChild(scoreEl);
+            card.appendChild(nameEl);
+            card.appendChild(barTrack);
+            card.appendChild(summaryEl);
+            cardsRow.appendChild(card);
+        });
+
+        feedback.questions.forEach(q => {
+            const row = document.createElement("div");
+            row.className = "feedback-question-row";
+
+            const catLabel = document.createElement("div");
+            catLabel.className = "q-category";
+            catLabel.textContent = q.category || "";
+
+            const qText = document.createElement("div");
+            qText.className = "q-text";
+            const dot = document.createElement("span");
+            dot.className = "verdict-dot " + (q.verdict || "yellow");
+            qText.appendChild(dot);
+            qText.appendChild(document.createTextNode(q.question || ""));
+
+            row.appendChild(catLabel);
+            row.appendChild(qText);
+
+            if (q.what_they_said) {
+                const said = document.createElement("div");
+                said.className = "q-block";
+                const b = document.createElement("b");
+                b.textContent = "What you said: ";
+                said.appendChild(b);
+                said.appendChild(document.createTextNode(q.what_they_said));
+                row.appendChild(said);
+            }
+
+            if (q.verdict !== "green" && q.correct_answer) {
+                const correct = document.createElement("div");
+                correct.className = "q-block";
+                const b = document.createElement("b");
+                b.textContent = "Correct answer: ";
+                correct.appendChild(b);
+                correct.appendChild(document.createTextNode(q.correct_answer));
+                row.appendChild(correct);
+            }
+
+            if (q.verdict !== "green" && q.why) {
+                const why = document.createElement("div");
+                why.className = "q-block q-why";
+                why.textContent = q.why;
+                row.appendChild(why);
+            }
+
+            questionsList.appendChild(row);
+        });
     }
 
     function renderProblem(problem) {
