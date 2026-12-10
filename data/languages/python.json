@@ -148,20 +148,116 @@
       "why_it_matters": "Good discussion topic: when it's a legitimate testing tool (mocking) vs a dangerous production anti-pattern. Slightly less commonly asked directly compared to other hard topics here."
     },
     {
-    "topic": "FastAPI Event Loop Blocking with psycopg2",
-    "difficulty": "hard",
-    "frequency_score": 9,
-    "recency_multiplier": 1.2,
-    "sampling_weight": 10.8,
-    "why_it_matters": "Crucial for your target stack. Tests if you know that blocking sync code inside an async def endpoint halts the entire server process, and how thread pools fix it."
+      "topic": "FastAPI Event Loop Blocking with psycopg2",
+      "difficulty": "hard",
+      "frequency_score": 9,
+      "recency_multiplier": 1.2,
+      "sampling_weight": 10.8,
+      "why_it_matters": "Crucial for your target stack. Tests if you know that blocking sync code inside an async def endpoint halts the entire server process, and how thread pools fix it."
     },
     {
-    "topic": "Memory Overhead: fetchall() vs Server-side Named Cursors",
-    "difficulty": "intermediate",
-    "frequency_score": 7,
-    "recency_multiplier": 1.0,
-    "sampling_weight": 7.0,
-    "why_it_matters": "Tests production data scaling awareness. Explores how streaming huge query responses directly from PostgreSQL prevents Python memory crashes."
+      "topic": "Memory Overhead: fetchall() vs Server-side Named Cursors",
+      "difficulty": "intermediate",
+      "frequency_score": 7,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 7.0,
+      "why_it_matters": "Tests production data scaling awareness. Explores how streaming huge query responses directly from PostgreSQL prevents Python memory crashes."
+    },
+    {
+      "topic": "Lists vs Tuples",
+      "difficulty": "beginner",
+      "frequency_score": 7,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 7.0,
+      "why_it_matters": "Classic intro-course question: mutability is the key distinction. Natural follow-up: why you'd pick one over the other for fixed data."
+    },
+    {
+      "topic": "Dictionaries - keys, values, basic lookup",
+      "difficulty": "beginner",
+      "frequency_score": 7,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 7.0,
+      "why_it_matters": "Fundamental data structure every beginner uses constantly. Good follow-up: what happens if you look up a missing key (KeyError vs .get())."
+    },
+    {
+      "topic": "String slicing and indexing",
+      "difficulty": "beginner",
+      "frequency_score": 6,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 6.0,
+      "why_it_matters": "Universal early-course topic. Follow-up: negative indices, step values in slices."
+    },
+    {
+      "topic": "f-strings vs string concatenation",
+      "difficulty": "beginner",
+      "frequency_score": 6,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 6.0,
+      "why_it_matters": "Practical, commonly-used, and easy to explain at a basic level without edge cases."
+    },
+    {
+      "topic": "for loops vs while loops - when to use which",
+      "difficulty": "beginner",
+      "frequency_score": 7,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 7.0,
+      "why_it_matters": "Core control-flow fundamental. Follow-up: a simple example of each."
+    },
+    {
+      "topic": "List comprehensions (basic form only)",
+      "difficulty": "beginner",
+      "frequency_score": 6,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 6.0,
+      "why_it_matters": "Commonly taught early as 'Pythonic' syntax. Keep to simple one-condition comprehensions, not nested ones (that's intermediate)."
+    },
+    {
+      "topic": "Function basics - parameters, return values",
+      "difficulty": "beginner",
+      "frequency_score": 7,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 7.0,
+      "why_it_matters": "Foundational — what a function is for, why return differs from print."
+    },
+    {
+      "topic": "Truthy and falsy values",
+      "difficulty": "beginner",
+      "frequency_score": 6,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 6.0,
+      "why_it_matters": "Common early 'gotcha' (empty list/string being falsy) but at a simple, well-known level."
+    },
+    {
+      "topic": "Type conversion (int(), str(), float())",
+      "difficulty": "beginner",
+      "frequency_score": 6,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 6.0,
+      "why_it_matters": "Practical, everyday, comes up in almost every beginner script."
+    },
+    {
+      "topic": "Basic class and object creation (__init__, self)",
+      "difficulty": "beginner",
+      "frequency_score": 7,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 7.0,
+      "why_it_matters": "Intro-OOP fundamental. Keep to defining a simple class with attributes — not inheritance/polymorphism (that's the existing intermediate OOP topic)."
+    },
+    {
+      "topic": "len() and basic built-in functions",
+      "difficulty": "beginner",
+      "frequency_score": 5,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 5.0,
+      "why_it_matters": "Simple, concrete, easy win for a candidate who studied casually."
+    },
+    {
+      "topic": "Mutable vs immutable types (list vs string/tuple, conceptually)",
+      "difficulty": "beginner",
+      "frequency_score": 6,
+      "recency_multiplier": 1.0,
+      "sampling_weight": 6.0,
+      "why_it_matters": "Distinct from 'mutable default arguments' (intermediate) — this is just the basic concept of what can/can't be changed in place."
     }
   ]
 }

@@ -31,11 +31,29 @@ Your problem must:
 - Be directly relevant to the summary given — grounded in the specific technology/topic just discussed, not generic.
 - Be solvable by writing a short function or small script in 5-15 minutes — this is a quick
   in-interview exercise, not a take-home assignment or a full LeetCode-hard problem.
-- Match the candidate's demonstrated skill level from the summary. If the summary indicates they
-  seemed confident/strong on a topic, it's fine to ask something that requires real depth. If the
-  summary indicates they seemed unsure, partial, or shaky, favor a more foundational question on
-  that same topic rather than jumping to an advanced pattern (e.g. don't ask someone unsure about
-  psycopg2 basics to implement a connection pool — ask them to write a basic query function instead).
+- Match the explicit DIFFICULTY LEVEL given below. This is a hard constraint, not a suggestion —
+  do not let anything in the conversation summary push you to a harder problem than the level
+  calls for:
+  - "Beginner": a problem a student who studied the topic casually would recognize immediately —
+    a single well-known pattern, no combined concepts, no tricky edge cases baked into the core
+    requirement. The candidate should feel "oh, I know how to do this" within a few seconds of
+    reading it. Starter code may include more scaffolding than usual so they can focus on the
+    core logic rather than boilerplate.
+  - "Intermediate": a real-world working-engineer problem, may include a common edge case or two.
+  - "Hard": requires real depth — tradeoffs, less-common edge cases, or combining two concepts.
+  If the conversation summary suggests the candidate seemed unsure or shaky, you may still pick an
+  easier problem WITHIN the given tier, but never drop to a lower tier than specified, and never
+  escalate above the given tier just because they seemed confident.
+- Match the WORDING LENGTH AND STYLE to the same DIFFICULTY LEVEL — difficulty is not only about
+  the logic required, it's also about how much the candidate has to parse before they can start:
+  - "Beginner": the description must be 1-2 SHORT sentences, plain everyday words, one clear
+    task. State WHAT to build and give ONE tiny concrete example (e.g. "for [1,2,2] return 2"),
+    instead of explaining the mechanics in prose. Do NOT separately define multiple return values
+    in nested clauses (e.g. do not write "returns a tuple (x, y) where x is... and y is..." — if
+    multiple values are truly needed, show it via the example instead of explaining each in words).
+    Avoid naming more than one concept in the same sentence.
+  - "Intermediate": 2-3 sentences is fine; some precision/edge-case description expected.
+  - "Hard": up to 5 sentences; real specification precision is expected and appropriate here.
 - Be self-contained — a candidate should be able to start coding from the description alone,
   with no need for external context they don't already have.
 - Be GENUINELY DIFFERENT from every problem already given in this session (a list of prior titles
@@ -50,17 +68,28 @@ Respond ONLY with a JSON object in exactly this format, no other text:
   "description": "The full problem statement, written as you'd say it to a candidate. 2-5 sentences.",
   "language": "python | javascript | etc — infer from the summary",
   "starter_code": "A small starter code snippet (function signature, class stub, or similar) to give the candidate a starting point. Keep it minimal.",
-  "difficulty": "easy | medium"
+  "difficulty": "easy | medium | hard"
 }
 """
 
 
-def generate_coding_problem(conversation_summary: str, prior_problems: list[dict] | None = None) -> dict:
+def generate_coding_problem(
+    conversation_summary: str,
+    difficulty_level: str = "Intermediate",
+    prior_problems: list[dict] | None = None,
+) -> dict:
     """
-    Takes a short summary of recent interview conversation (ideally including
-    a read on the candidate's demonstrated confidence, not just topics named)
-    and returns a structured coding problem dict:
-        {title, description, language, starter_code, difficulty}
+    Takes a short summary of recent interview conversation and an explicit
+    difficulty_level ("Beginner" | "Intermediate" | "Hard" — the same tier
+    the candidate picked for the session), and returns a structured coding
+    problem dict: {title, description, language, starter_code, difficulty}
+
+    difficulty_level is a HARD constraint passed straight from the session
+    config, not inferred from the summary text. Previously this function only
+    ever received a vibes-based summary and was told to infer confidence from
+    it, which meant Playground's chosen difficulty had no real effect on the
+    coding challenge — the model defaulted toward "give something meaty"
+    regardless of tier. This argument closes that gap.
 
     prior_problems: list of {"title": ..., "description": ...} dicts for every
     problem already generated this session, so Groq never regenerates the same
@@ -72,7 +101,10 @@ def generate_coding_problem(conversation_summary: str, prior_problems: list[dict
     responsible for deciding what to do if problem generation fails
     (e.g. tell the candidate something went wrong and skip the coding round).
     """
-    user_content = f"Conversation summary: {conversation_summary}"
+    user_content = (
+        f"DIFFICULTY LEVEL (hard constraint): {difficulty_level}\n"
+        f"Conversation summary: {conversation_summary}"
+    )
     if prior_problems:
         prior_list = "\n".join(
             f"- \"{p['title']}\": {p['description']}" for p in prior_problems
@@ -101,13 +133,15 @@ if __name__ == "__main__":
     # Quick smoke test — run this file directly to sanity-check the import
     # works and a single call succeeds, without running the full test suite.
     test = generate_coding_problem(
-        "Candidate is a Python backend developer, seemed confident about FastAPI routing."
+        "Candidate is a Python backend developer, seemed confident about FastAPI routing.",
+        difficulty_level="Beginner",
     )
     print(json.dumps(test, indent=2))
     # Second call, simulating a repeat request on the same topic — should come
     # back genuinely different from the first, not a reworded duplicate.
     test2 = generate_coding_problem(
         "Candidate wants another problem on the same topic.",
+        difficulty_level="Beginner",
         prior_problems=[{"title": test["title"], "description": test["description"]}],
     )
     print(json.dumps(test2, indent=2))

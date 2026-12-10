@@ -1,7 +1,7 @@
 import os
 import asyncio
 import json
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from google import genai
@@ -10,6 +10,9 @@ from dotenv import load_dotenv
 from Problem_Task import generate_coding_problem
 from bucket_sampler import BucketSampler
 from feedback_generator import generate_feedback
+from pydantic import BaseModel
+from auth import sign_up, sign_in
+from database import save_session
 
 load_dotenv()
 
@@ -38,7 +41,17 @@ else:
 
 client = genai.Client()
 
-MODEL = "gemini-3.1-flash-live-preview"
+MODEL = "gemini-3.8-live"
+# gemini-3.1-flash-live-preview is now a legacy preview model: Google's own
+# docs (ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-live-preview)
+# explicitly recommend migrating to gemini-3.8-live for low-latency voice
+# agents, and 3.1-flash-live-preview also had a documented server-side
+# latency regression (community reports of first-audio latency jumping from
+# ~1s to 9-15s on the exact same setup — matching what this app was
+# experiencing). gemini-3.8-live does NOT support thinking_config at all
+# (must be omitted entirely, not just set to 0 — see build_config below),
+# and keeps the same turnComplete/session lifecycle, so no other code here
+# needed to change.
 
 # ---- Interviewer voices ----
 # Same 30 prebuilt voices used by generate_voices.py, in the same order,
@@ -120,6 +133,35 @@ def list_voices():
         })
     return voices
 
+
+class AuthRequest(BaseModel):
+    email: str
+    password: str
+    name: str = ""
+
+@app.post("/auth/signup")
+async def signup(data: AuthRequest):
+    try:
+        result = sign_up(email=data.email, password=data.password, name=data.name)
+        if result.user is None:
+            raise HTTPException(status_code=400, detail="Signup failed")
+        return {"message": "Signup successful, please check your email"}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/auth/login")
+async def login(data: AuthRequest):
+    try:
+        result = sign_in(email=data.email, password=data.password)
+        return {
+            "access_token": result.session.access_token,
+            "user_id": str(result.user.id),
+            "name": result.user.user_metadata.get("name", "")
+        }
+    except Exception as e:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    
 END_INTERVIEW_TOOL = {
     "function_declarations": [
         {
@@ -309,7 +351,7 @@ Let the candidate ask you questions about the role or company. Wrap up naturally
 
 ACTIVE LISTENING & THINKING PAUSES:
 - If the candidate speaks gibberish, gets confused, or says "I don't understand", YOU MUST STOP and clarify.
-- If a candidate trails off mid-sentence ("and...", "so...", "um..."), DO NOT treat it as their final answer. Respond with ONLY a short line (e.g., "Take your time, I'm listening.") and wait.
+- If a candidate trails off mid-sentence ("and...", "so...", "um...", "uh...", or an incomplete thought), DO NOT treat it as their final answer or move on to the next topic. Respond with ONLY a short line (e.g., "Please continue, I am hearing you.") and WAIT for them to finish.
 - NEVER repeat a sentence or instruction you have already said earlier in this session, even reworded.
   If you already told them the compiler is loading, already asked them to confirm they see it, or
   already said "go ahead and get started" — do NOT say any version of that again. If they seem stuck
@@ -346,23 +388,78 @@ def build_playground_system_prompt(language: str, role: str, difficulty_level: s
     use_buckets = bucket_sampler.has_language(language) and bucket_sampler.has_role(role)
     interview_topic = f"{language} — {role}".strip(" —")
 
+    beginner_pool_exhausted = False
+
     if use_buckets:
         # Wide pool (not the Real Interview's k=2) since this mode can run
         # for many open-ended rounds without repeating a topic.
-        fundamentals_topics = bucket_sampler.sample_fundamentals(language, k=4)
-        extended_topics = bucket_sampler.sample_extended(role, k=4)
+        #
+        # Gated by difficulty using the bucket's OWN "difficulty" field per
+        # topic (not just which top-level bucket it's in):
+        # - Beginner: STRICT filter to topics tagged difficulty="beginner"
+        #   ONLY. No fallback to intermediate/hard, ever — a user who picked
+        #   Beginner must never get a harder topic, even if the beginner
+        #   pool is small. k is set high (20) specifically to pull every
+        #   beginner-tagged topic available, not to pad with harder ones.
+        # - Hard: leans toward extended, since that's the point of that tier.
+        # - Intermediate (and any unrecognized value): old unfiltered mix.
+        if difficulty_level == "Beginner":
+            fundamentals_topics = bucket_sampler.sample_fundamentals(
+                language, k=20, allowed_difficulties=["beginner"]
+            )
+            extended_topics = []
+            if len(fundamentals_topics) < 4:
+                # The bucket file just doesn't have enough true-beginner
+                # topics yet. We still NEVER widen the filter to intermediate
+                # — instead the prompt below tells the model to recombine
+                # these topics from different angles rather than reach for
+                # a harder one once it runs out of fresh ones.
+                beginner_pool_exhausted = True
+        elif difficulty_level == "Hard":
+            fundamentals_topics = bucket_sampler.sample_fundamentals(language, k=2)
+            extended_topics = bucket_sampler.sample_extended(role, k=5)
+        else:  # Intermediate (and any unrecognized value) — old behavior
+            fundamentals_topics = bucket_sampler.sample_fundamentals(language, k=4)
+            extended_topics = bucket_sampler.sample_extended(role, k=4)
+
         all_topics = fundamentals_topics + extended_topics
+
+        if difficulty_level == "Beginner":
+            runout_instruction = (
+                "If you run out of fresh topics from the list above, DO NOT reach for a harder "
+                "topic and DO NOT use your own knowledge to invent a new one — instead, revisit "
+                "a topic already used this session and ask about it from a different angle (a "
+                "different small example, a slightly different phrasing), still at the exact "
+                "same easy difficulty. Staying easy matters more than staying novel."
+            )
+        else:
+            runout_instruction = (
+                "If you run out, draw on your own knowledge for further rounds, staying at the "
+                "same difficulty tier described below."
+            )
+
         topics_block = (
             "PRE-SELECTED TOPIC POOL (one topic per round, do not repeat a topic within this "
-            "session — if you run out, draw on your own knowledge for further rounds):\n"
+            f"session — {runout_instruction}):\n"
             + "\n".join(f"- {t}" for t in all_topics)
         )
     else:
-        topics_block = (
-            "No pre-selected topics exist for this domain yet. Use your own knowledge of "
-            "real, commonly-asked practical interview topics for this language/role, and "
-            "don't repeat the same topic across rounds."
-        )
+        if difficulty_level == "Beginner":
+            topics_block = (
+                "No pre-selected topics exist for this domain yet. Use your own knowledge, but "
+                "restrict yourself to the handful of topics an undergraduate would cover in an "
+                "intro course — basic syntax, built-in data types, simple control flow, basic "
+                "functions. Do NOT reach for anything involving concurrency, internals, advanced "
+                "language features, or production/performance concerns, even if it feels like a "
+                "'fundamental' to you. If in doubt, pick the simpler of two possible topics."
+            )
+        else:
+            topics_block = (
+                "No pre-selected topics exist for this domain yet. Use your own knowledge of "
+                "real, commonly-asked practical interview topics for this language/role, and "
+                "don't repeat the same topic across rounds. Calibrate topic choice to the "
+                "DIFFICULTY LEVEL described below — do not default to intermediate-level topics."
+            )
 
     tone_block = {
         "Beginner": (
@@ -370,7 +467,17 @@ def build_playground_system_prompt(language: str, role: str, difficulty_level: s
             "passing or failing here. If they get something wrong or don't know it, respond "
             "supportively (\"no worries, that one trips up a lot of people - here's the idea...\") "
             "and move on gently. Never make them feel bad. A little genuine enthusiasm when they "
-            "do something well goes a long way. Keep questions at a textbook/fundamentals level."
+            "do something well goes a long way.\n"
+            "QUESTION DIFFICULTY (hard constraint, not just tone): pick the single most commonly-"
+            "known, most frequently-asked angle on the topic - the version a student who studied "
+            "casually for one evening would likely know. If a topic could be asked in a simple way "
+            "or a tricky/edge-case way, ALWAYS choose the simple way. Never combine two concepts "
+            "into one question, never ask about a rare edge case, obscure API, or 'gotcha' detail. "
+            "The goal of this tier is for the candidate to walk away feeling 'I actually know this "
+            "stuff' - that only works if most questions land as answerable, not as a stretch.\n"
+            "DO NOT DRILL DEEPER on a shallow answer here. If their answer is roughly right, treat "
+            "it as a win and move on - do not probe for the deeper layer they didn't mention. Save "
+            "deeper probing for Intermediate/Hard."
         ),
         "Intermediate": (
             "Like a normal senior engineer running a practice screen - friendly but honest. Give "
@@ -438,10 +545,9 @@ call `end_interview`.
 ACTIVE LISTENING:
 - If the candidate speaks gibberish, gets confused, or says "I don't understand", STOP and clarify
   (matching the tone above - supportive at Beginner, direct at Hard).
-- If a candidate trails off mid-sentence, do NOT treat it as final - say something brief and wait.
+- If a candidate trails off mid-sentence ("and...", "so...", "um...", "uh...", or an incomplete thought), do NOT treat it as final - say ONLY a short line like "Please continue, I am hearing you." and wait for them to finish.
 - NEVER repeat a sentence or instruction you've already said earlier in this session, even reworded.
 """
-
 
 def build_config(system_prompt: str, resumption_handle=None, voice_name: str = DEFAULT_VOICE):
     return types.LiveConnectConfig(
@@ -459,6 +565,29 @@ def build_config(system_prompt: str, resumption_handle=None, voice_name: str = D
             voice_config=types.VoiceConfig(
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice_name)
             )
+        ),
+        # NOTE: no thinking_config here on purpose. gemini-3.1-flash-live-preview
+        # supported thinking_budget (tried earlier, which is why you may see
+        # that in git history), but gemini-3.8-live does not support
+        # thinking_config at all per Google's own migration docs — it must be
+        # omitted entirely, not set to 0. The real fix for the 10-15s latency
+        # was switching off the regressed/legacy 3.1-flash-live-preview model
+        # itself (see the MODEL constant above), not a thinking setting.
+        # This was previously left on SDK defaults, which wait conservatively
+        # long in silence before deciding the candidate has finished talking —
+        # this is the actual source of the "felt late after I finished
+        # speaking" delay (separate from the Groq-generation gap fixed
+        # earlier). HIGH end-of-speech sensitivity + a shorter silence window
+        # makes Gemini respond sooner after the candidate actually stops.
+        # Tune silence_duration_ms up (e.g. 700-900) if this starts cutting
+        # people off mid-sentence during natural pauses.
+        realtime_input_config=types.RealtimeInputConfig(
+            automatic_activity_detection=types.AutomaticActivityDetection(
+                start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
+                prefix_padding_ms=100,
+                silence_duration_ms=500,
+            ),
         ),
         session_resumption=types.SessionResumptionConfig(handle=resumption_handle),
         context_window_compression=types.ContextWindowCompressionConfig(
@@ -479,12 +608,25 @@ async def handle_voice_interview(websocket: WebSocket):
         role = init_data.get("role", "").strip()
         difficulty_level = init_data.get("difficulty", "Intermediate").strip()
         voice = init_data.get("voice", DEFAULT_VOICE).strip()
+        access_token = init_data.get("access_token", None)
+
+        user_id = None
+        if access_token:
+            try:
+                from auth import get_user
+                user = get_user(access_token)
+                user_id = str(user.id)
+                print(f"✅ Authenticated user: {user_id}")
+            except Exception as e:
+                print(f"⚠️ Invalid token: {e}")
     except json.JSONDecodeError:
         mode = "real"
         language = "general"
         role = "software engineering"
         difficulty_level = "Intermediate"
         voice = DEFAULT_VOICE
+        access_token = None
+        user_id = None
 
     if voice not in VOICES:
         print(f"⚠️ Unknown voice '{voice}' requested — falling back to {DEFAULT_VOICE}.")
@@ -503,6 +645,12 @@ async def handle_voice_interview(websocket: WebSocket):
     code_challenge_open = False
     prior_problems = []  # every {"title", "description"} generated this session — passed to
                           # generate_coding_problem() so Groq never regenerates a duplicate
+    covered_topics = []  # short context_summary strings for every topic already asked this
+                          # session — fed back to Gemini each round via send_realtime_input so
+                          # "don't repeat a topic" is a live, growing fact instead of a static
+                          # instruction it can drift from over a long open-ended Playground
+                          # session. With a thin beginner bucket (few true-beginner topics),
+                          # this is what stops back-to-back rounds landing on the same question.
 
     candidate_buffer = []
     ai_buffer = []
@@ -551,27 +699,21 @@ async def handle_voice_interview(websocket: WebSocket):
                     # signal after reconnecting and candidates get told confusing/contradictory
                     # things about a compiler that isn't actually open (or vice versa).
                     state_reminder = (
-                        "[INTERNAL SYSTEM DIRECTIVE — RECONNECTED]: Your connection was silently "
-                        "refreshed. Continue the interview exactly where you left off — do NOT "
-                        "greet the candidate again or restart any phase. "
-                        + (
-                            "The coding compiler IS CURRENTLY OPEN and visible to the candidate — "
-                            "you are still in COMPILER MODE. Do not ask a new question; wait for "
-                            "their submission."
-                            if code_challenge_open else
-                            "The coding compiler is CURRENTLY CLOSED — you are in a verbal/discussion "
-                            "phase. If the candidate mentions a compiler or says they can't see it, "
-                            "clarify that no coding exercise is open right now and continue the "
-                            "verbal discussion."
-                        )
+                    "[INTERNAL SYSTEM DIRECTIVE — RECONNECTED]: Your connection was silently "
+                    "refreshed. Continue the interview exactly where you left off — do NOT "
+                    "greet the candidate again or restart any phase. "
+                    + (
+                        "The coding compiler IS CURRENTLY OPEN and visible to the candidate — "
+                        "you are still in COMPILER MODE. Do not ask a new question; wait for "
+                        "their submission."
+                        if code_challenge_open else
+                        "The coding compiler is CURRENTLY CLOSED — you are in a verbal/discussion "
+                        "phase. If the candidate mentions a compiler or says they can't see it, "
+                        "clarify that no coding exercise is open right now and continue the "
+                        "verbal discussion."
                     )
-                    await session.send_client_content(
-                        turns=types.Content(
-                            role="user",
-                            parts=[types.Part(text=state_reminder)],
-                        ),
-                        turn_complete=True,
-                    )
+                )
+                    await session.send_realtime_input(text=state_reminder)
 
                 async def stream_ai_to_browser():
                     nonlocal resumption_handle, go_away_triggered, interview_ended, code_challenge_open, prior_problems
@@ -648,13 +790,22 @@ async def handle_voice_interview(websocket: WebSocket):
                                             "type": "code_challenge_loading"
                                         }))
 
-                                        # Changed from a dialogue script to a strict internal state directive
+                                        # Changed from "stay silent" to "say one short filler line".
+                                        # The actual Groq generation takes a few seconds; going fully
+                                        # silent during that gap is what made the wait FEEL like 10-15s
+                                        # of dead air. A brief, natural transition line fills that time
+                                        # instead of wasting it — it does not reference the popup's
+                                        # contents (nothing exists yet), only that it's being set up.
                                         setup_instruction = (
                                             "[INTERNAL SYSTEM DIRECTIVE]: Tool executed successfully. The compiler popup "
-                                            "is now visibly loading on the candidate's screen. "
-                                            "ACTION REQUIRED: Stop speaking immediately. Do NOT ask a question. Do NOT "
-                                            "narrate that you are opening anything further — it is already open and loading. "
-                                            "Wait silently until you receive the next system directive."
+                                            "is now visibly loading on the candidate's screen, but the problem itself is "
+                                            "still being generated and is NOT ready yet. "
+                                            "ACTION REQUIRED: Say ONE short, natural transition line right now to fill "
+                                            "this brief gap — e.g. \"Alright, let me pull up a quick problem for you...\" "
+                                            "or \"Okay, give me just a second to set this up.\" Keep it to a single short "
+                                            "sentence. Do NOT describe or guess at the problem's content (it doesn't "
+                                            "exist yet). Do NOT ask a new question. After saying that one line, stop "
+                                            "speaking and wait silently until you receive the next system directive."
                                         )
                                         await session.send_tool_response(
                                             function_responses=[
@@ -671,7 +822,10 @@ async def handle_voice_interview(websocket: WebSocket):
 
                                         try:
                                             problem = await asyncio.to_thread(
-                                                generate_coding_problem, context_summary, prior_problems
+                                                generate_coding_problem,
+                                                context_summary,
+                                                difficulty_level,
+                                                prior_problems,
                                             )
                                             print("🧩 Groq generated problem:")
                                             print(f"   Title:      {problem.get('title')}")
@@ -689,24 +843,38 @@ async def handle_voice_interview(websocket: WebSocket):
                                             })
                                             prior_problems = prior_problems[-10:]
 
+                                            # Record the TOPIC (not the coding problem) that was
+                                            # just covered, using Gemini's own context_summary — this
+                                            # is what the NEXT round's topic selection must avoid
+                                            # repeating. Separate from prior_problems above: that
+                                            # list stops Groq regenerating an identical coding
+                                            # exercise, this list stops Gemini re-asking the same
+                                            # THEORY topic, which is a different repeat bug (seen
+                                            # with a thin Beginner bucket producing "is vs ==" asked
+                                            # again across sessions / rounds).
+                                            if context_summary:
+                                                covered_topics.append(context_summary)
+
                                             await websocket.send_text(json.dumps({
                                                 "type": "code_challenge",
                                                 "problem": problem,
                                             }))
+
+                                            covered_topics_block = (
+                                                "\nTOPICS ALREADY COVERED THIS SESSION (do NOT ask about any of "
+                                                "these again, in any rephrased form — pick a genuinely different "
+                                                "topic from your pool for the NEXT round):\n"
+                                                + "\n".join(f"- {t}" for t in covered_topics)
+                                            ) if covered_topics else ""
 
                                             # Changed from a dialogue script to a strict internal state directive
                                             ready_instruction = (
                                                 "[INTERNAL SYSTEM DIRECTIVE]: The problem generated by the system is now visible to the candidate. "
                                                 "ACTION REQUIRED: Briefly ask the candidate to confirm they see the problem and remind them to think out loud. "
                                                 "CRITICAL: Do NOT read the problem to them. Do NOT ask any new technical questions."
+                                                + covered_topics_block
                                             )
-                                            await session.send_client_content(
-                                                turns=types.Content(
-                                                    role="user",
-                                                    parts=[types.Part(text=f"{ready_instruction}")],
-                                                ),
-                                                turn_complete=True,
-                                            )
+                                            await session.send_realtime_input(text=ready_instruction)
                                         except Exception as groq_error:
                                             print(f"⚠️ Groq problem generation failed: {groq_error}")
                                             code_challenge_open = False
@@ -719,13 +887,7 @@ async def handle_voice_interview(websocket: WebSocket):
                                                 "right now, and continue the interview verbally "
                                                 "instead — ask your next practical question."
                                             )
-                                            await session.send_client_content(
-                                                turns=types.Content(
-                                                    role="user",
-                                                    parts=[types.Part(text=f"{fail_instruction}")],
-                                                ),
-                                                turn_complete=True,
-                                            )
+                                            await session.send_realtime_input(text=fail_instruction)
 
                             server_content = response.server_content
 
@@ -762,6 +924,7 @@ async def handle_voice_interview(websocket: WebSocket):
                         message = await websocket.receive()
 
                         if "bytes" in message and message["bytes"] is not None:
+                            print(f"🎤 Sending audio chunk: {len(message['bytes'])} bytes")
                             await session.send_realtime_input(
                                 audio=types.Blob(
                                     data=message["bytes"], mime_type="audio/pcm;rate=16000"
@@ -786,19 +949,13 @@ async def handle_voice_interview(websocket: WebSocket):
 
                                 code_challenge_open = False
 
-                                await session.send_client_content(
-                                    turns=types.Content(
-                                        role="user",
-                                        parts=[types.Part(text=(
-                                            "[SYSTEM: The candidate has just clicked SUBMIT on their code. "
-                                            "They are officially done with this exercise. Here is their code:]\n\n"
-                                            f"{submitted_code}\n\n"
-                                            "[SYSTEM: You are no longer in Compiler Mode. Acknowledge the submission, "
-                                            "briefly evaluate their code, and move on to the next topic.]"
-                                        ))],
-                                    ),
-                                    turn_complete=True,
-                                )
+                                await session.send_realtime_input(text=(
+                                "[SYSTEM: The candidate has just clicked SUBMIT on their code. "
+                                "They are officially done with this exercise. Here is their code:]\n\n"
+                                f"{submitted_code}\n\n"
+                                "[SYSTEM: You are no longer in Compiler Mode. Acknowledge the submission, "
+                                "briefly evaluate their code, and move on to the next topic.]"
+                            ))
 
                 ai_task = asyncio.create_task(stream_ai_to_browser())
                 mic_task = asyncio.create_task(stream_browser_to_ai())
@@ -849,6 +1006,15 @@ async def handle_voice_interview(websocket: WebSocket):
             feedback = await asyncio.to_thread(
                 generate_feedback, transcript_log, mode, language, role, difficulty_level
             )
+            if user_id and feedback.get("categories"):
+                for cat in feedback["categories"]:
+                    save_session(
+                        user_id=user_id,
+                        topic=cat["name"],
+                        stack=f"{language} - {role}",
+                        score=cat["score"]
+                    )
+                print(f"💾 Saved {len(feedback['categories'])} category scores for user {user_id}")
             print(f"📊 Feedback generated: {len(feedback.get('questions', []))} questions graded")
             await websocket.send_text(json.dumps({"type": "feedback", "data": feedback}))
         except Exception as feedback_error:
@@ -870,3 +1036,4 @@ async def handle_voice_interview(websocket: WebSocket):
         pass
 
     print("Session fully closed.")
+    

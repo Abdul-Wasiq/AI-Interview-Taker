@@ -106,12 +106,29 @@ class BucketSampler:
 
     # ---------- Phase 2: Fundamentals (per language, topic-only) ----------
 
-    def sample_fundamentals(self, language: str, k: int = 2) -> list[str]:
+    def sample_fundamentals(
+        self, language: str, k: int = 2, allowed_difficulties: list[str] | None = None
+    ) -> list[str]:
+        """
+        allowed_difficulties: if given, STRICTLY restricts the pool to topics
+        whose own "difficulty" field is in this list before sampling — no
+        fallback to other tiers. e.g. ["beginner"] means Beginner mode will
+        NEVER surface a topic tagged "intermediate" or "hard" in the bucket
+        file, even if that makes the eligible pool small. If the filtered
+        pool has fewer than k topics, fewer than k are returned (callers
+        should NOT widen the filter themselves to compensate).
+        None (default) keeps the old unfiltered behavior, used by Intermediate
+        and by the Real Interview path.
+        """
         lang_key = (language or "").strip().lower()
         data = self.languages.get(lang_key)
         if not data:
             return []
-        picks = self._weighted_sample_no_repeat(data.get("fundamentals", []), k)
+        pool = data.get("fundamentals", [])
+        if allowed_difficulties is not None:
+            allowed = {d.strip().lower() for d in allowed_difficulties}
+            pool = [p for p in pool if (p.get("difficulty", "").strip().lower()) in allowed]
+        picks = self._weighted_sample_no_repeat(pool, k)
         return [p["topic"] for p in picks]
 
     # ---------- Phase 4: Extended Technical Topics (per role, topic-only) ----------
