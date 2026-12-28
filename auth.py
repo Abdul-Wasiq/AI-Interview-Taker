@@ -31,6 +31,7 @@ def sign_in(email: str, password: str):
         print(f"SIGN IN ERROR: {e}")
         raise
 
+# Note: jwt is currently unused; this signs out the shared client.
 def sign_out(jwt: str):
     supabase.auth.sign_out()
 
