@@ -1611,6 +1611,9 @@ async function submitAuth() {
     }
 }
 
+document.getElementById("auth-password").addEventListener("keydown", e => {
+    if (e.key === "Enter" && !document.getElementById("auth-submit-btn").disabled) submitAuth();
+});
 // Run on page load
 loadUserFromStorage();
 
