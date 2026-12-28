@@ -135,6 +135,7 @@ def list_voices():
     return voices
 
 
+# Shared by signup and login; name is only used at signup.
 class AuthRequest(BaseModel):
     email: str
     password: str
