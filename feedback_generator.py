@@ -144,7 +144,8 @@ def generate_feedback(transcript_log: list, mode: str, language: str, role: str,
     degrade gracefully (e.g. send an error state to the frontend instead of
     crashing session teardown).
     """
-    if not transcript_log or len(transcript_log) < 2:
+        # Fewer than two entries means there is no exchange to grade.
+if not transcript_log or len(transcript_log) < 2:
         return {"categories": [], "questions": [], "insufficient_data": True}
 
     category_structure = "fixed_phases" if mode != "playground" else "topic_based"
