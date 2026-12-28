@@ -65,6 +65,7 @@ VOICES = [
     "Kore", "Aoede", "Achernar", "Autonoe", "Callirrhoe", "Despina", "Erinome",
     "Gacrux", "Laomedeia", "Leda", "Pulcherrima", "Sulafat", "Vindemiatrix", "Zephyr",
 ]
+# The first 16 entries of VOICES are male, the rest female.
 VOICE_GENDER = {**{v: "male" for v in VOICES[:16]}, **{v: "female" for v in VOICES[16:]}}
 DEFAULT_VOICE = "Charon"
 
