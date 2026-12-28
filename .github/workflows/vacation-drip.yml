@@ -18,6 +18,9 @@ jobs:
           ref: main
           fetch-depth: 0
 
+      - name: Fetch remote day branches
+        run: git fetch origin '+refs/heads/day-*:refs/remotes/origin/day-*' --prune
+
       - name: Configure Git
         run: |
           git config user.name "Abdul Wasiq"
