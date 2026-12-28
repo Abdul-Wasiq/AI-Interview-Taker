@@ -967,6 +967,7 @@
             const img = document.createElement("img");
             img.src = `${API_BASE}${voice.profile_picture}`;
             img.alt = voice.name;
+            img.loading = "lazy";
             img.onerror = useLetterAvatar;  // e.g. file removed/renamed after the list was loaded
             avatar.appendChild(img);
         } else {
