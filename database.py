@@ -16,6 +16,7 @@ def save_user(email: str, name: str):
     }, on_conflict="email").execute()
     return response.data
 
+# One row per feedback category.
 def save_session(user_id: str, topic: str, stack: str, score: int):
     response = supabase.table("interview_sessions").insert({
         "user_id": user_id,
