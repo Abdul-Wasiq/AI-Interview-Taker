@@ -31,6 +31,7 @@ BASE_RETRY_SLEEP = 35          # starting backoff sleep on a 429
 BACKOFF_MULTIPLIER = 1.5       # each retry waits longer than the last
 
 
+# The defaults describe mono, 24 kHz, 16-bit PCM.
 def save_wav_file(filename, raw_audio_bytes, channels=1, rate=24000, sample_width=2):
     """Helper function to wrap raw PCM audio bytes into a playable .wav file."""
     with wave.open(filename, "wb") as wf:
