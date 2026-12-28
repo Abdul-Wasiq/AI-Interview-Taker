@@ -7,7 +7,7 @@ in Part 1 (test_groq_problem_gen.py), just packaged for reuse instead of
 being a throwaway script.
 
 Usage from gemini.py:
-    from groq_problem_gen import generate_coding_problem
+    from Problem_Task import generate_coding_problem
     problem = generate_coding_problem("candidate seemed confident about FastAPI routing")
 """
 
