@@ -32,6 +32,7 @@ import json
 import random
 from pathlib import Path
 
+# Expects data/languages/*.json, data/roles/*.json and data/behavioral.json.
 DATA_DIR = Path(__file__).parent / "data"
 
 
