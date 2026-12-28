@@ -1291,7 +1291,8 @@ processor.onaudioprocess = (e) => {
         maxAmplitude = Math.max(maxAmplitude, Math.abs(inputData[i]));
     }
     
-    // Only send if above silence threshold
+        // 0.01 is on a 0-1 amplitude scale; raising it may clip quiet speakers
+// Only send if above silence threshold
     if (maxAmplitude < 0.01) return;
     
     const int16Buffer = new Int16Array(inputData.length);
