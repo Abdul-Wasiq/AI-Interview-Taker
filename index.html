@@ -660,7 +660,7 @@
         <input type="text" id="language-other-input" placeholder="Type your language (e.g. Rust, Go, PHP)" style="display: none;" />
 
         <!-- Role Selector: role-shape, not framework -->
-        <select id="role-input" onchange="toggleOtherInput('role')">
+        <select id="role-input" aria-label="Role" onchange="toggleOtherInput('role')">
             <option value="" disabled selected>Select your role...</option>
             <option value="backend">Backend</option>
             <option value="frontend">Frontend</option>
