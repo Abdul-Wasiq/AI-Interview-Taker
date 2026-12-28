@@ -35,7 +35,7 @@ app.add_middleware(
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 if (GEMINI_API_KEY):
-    print("working")
+    print("GEMINI_API_KEY loaded")
 else:
     print("Not working")
 
