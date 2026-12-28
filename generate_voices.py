@@ -105,7 +105,7 @@ def generate_voice_introductions():
                 if "PerDay" in error_msg:
                     print(f"  🛑 Daily quota exhausted for this model (10 requests/day on free tier). "
                           f"Retrying won't help until it resets (~midnight Pacific Time). "
-                          f"Stopping here — you got through {voice_name and 'this voice, run again tomorrow'}.")
+                          f"Stopped at {voice_name}; run again tomorrow.")
                     return
 
                 if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg:
