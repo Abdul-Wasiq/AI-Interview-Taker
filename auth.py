@@ -9,6 +9,7 @@ supabase = create_client(
     os.getenv("SUPABASE_KEY")
 )
 
+# Thin wrappers around Supabase Auth.
 def sign_up(email: str, password: str, name: str):
     response = supabase.auth.sign_up({
         "email": email,
