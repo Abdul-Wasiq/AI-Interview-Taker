@@ -597,6 +597,7 @@ def build_config(system_prompt: str, resumption_handle=None, voice_name: str = D
         ),
     )
 
+# First message is JSON session config; later messages are audio bytes or code submissions.
 @app.websocket("/media-stream")
 async def handle_voice_interview(websocket: WebSocket):
     await websocket.accept()
