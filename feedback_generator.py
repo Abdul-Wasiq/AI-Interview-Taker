@@ -148,7 +148,8 @@ def generate_feedback(transcript_log: list, mode: str, language: str, role: str,
 if not transcript_log or len(transcript_log) < 2:
         return {"categories": [], "questions": [], "insufficient_data": True}
 
-    category_structure = "fixed_phases" if mode != "playground" else "topic_based"
+        # Real interviews group by phase; Playground groups by topic.
+category_structure = "fixed_phases" if mode != "playground" else "topic_based"
     transcript_text = _format_transcript_for_grading(transcript_log)
 
     user_content = (
