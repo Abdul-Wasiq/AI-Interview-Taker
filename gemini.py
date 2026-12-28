@@ -550,6 +550,7 @@ ACTIVE LISTENING:
 - NEVER repeat a sentence or instruction you've already said earlier in this session, even reworded.
 """
 
+# Live API settings shared by new and resumed sessions.
 def build_config(system_prompt: str, resumption_handle=None, voice_name: str = DEFAULT_VOICE):
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
