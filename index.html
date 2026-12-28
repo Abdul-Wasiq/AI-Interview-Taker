@@ -1455,7 +1455,7 @@ processor.onaudioprocess = (e) => {
 
         const metaEl = document.getElementById("problem-meta");
         metaEl.textContent = problem.difficulty;
-        metaEl.className = problem.difficulty === "medium" ? "medium" : "easy";
+        metaEl.className = ["medium", "hard"].includes(problem.difficulty) ? problem.difficulty : "easy";
 
         document.getElementById("problem-description").textContent = problem.description;
 
