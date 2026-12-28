@@ -1,5 +1,5 @@
 """
-groq_problem_gen.py — Part 2
+Problem_Task.py: coding problem generator
 
 Standalone module wrapping the Groq coding-problem generator, ready to be
 imported directly into gemini.py. This is the exact same function validated
