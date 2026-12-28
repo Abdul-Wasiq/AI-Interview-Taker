@@ -37,7 +37,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 if (GEMINI_API_KEY):
     print("GEMINI_API_KEY loaded")
 else:
-    print("Not working")
+    print("GEMINI_API_KEY is missing, check your .env file")
 
 client = genai.Client()
 
