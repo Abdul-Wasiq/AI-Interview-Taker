@@ -1,0 +1,36 @@
+name: Vacation Drip Push
+
+on:
+  schedule:
+    - cron: '0 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  merge-daily-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "Abdul Wasiq"
+          git config user.email "abdulwasiq651@gmail.com"
+
+      - name: Merge next available day branch
+        run: |
+          NEXT_BRANCH=$(git branch -r | grep 'origin/day-' | sort -V | head -n 1 | xargs)
+          if [ -z "$NEXT_BRANCH" ]; then
+            echo "No more daily branches to merge."
+            exit 0
+          fi
+          SHORT_NAME=${NEXT_BRANCH#origin/}
+          git merge "$NEXT_BRANCH" --no-ff -m "Update progress ($SHORT_NAME)"
+          git push origin main
+          git push origin --delete "$SHORT_NAME"
