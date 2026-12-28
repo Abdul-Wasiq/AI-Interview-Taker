@@ -121,7 +121,8 @@ def generate_coding_problem(
             {"role": "user", "content": user_content},
         ],
         response_format={"type": "json_object"},
-        temperature=0.8,
+                # Higher than grading so problems vary between sessions.
+temperature=0.8,
         max_completion_tokens=1200,
         reasoning_effort="low",
     )
