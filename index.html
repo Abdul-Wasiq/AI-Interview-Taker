@@ -1096,7 +1096,10 @@
     }
 
     updateVoiceSummary();
-    fetchVoices();  // warm the cache quietly; openSettings() re-checks if this hasn't landed yet
+        document.addEventListener("keydown", e => {
+        if (e.key === "Escape") closeSettings();
+    });
+fetchVoices();  // warm the cache quietly; openSettings() re-checks if this hasn't landed yet
 
     function shutdownEverything(message) {
         if (micStream) {
