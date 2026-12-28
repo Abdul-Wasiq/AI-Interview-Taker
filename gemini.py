@@ -656,7 +656,8 @@ async def handle_voice_interview(websocket: WebSocket):
 
     candidate_buffer = []
     ai_buffer = []
-    transcript_log = []
+    # Entries are (speaker, text); speaker is "interviewer", "candidate" or "candidate_code".
+transcript_log = []
 
     def flush_candidate():
         if candidate_buffer:
