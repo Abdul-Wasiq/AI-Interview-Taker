@@ -1311,7 +1311,8 @@ processor.onaudioprocess = (e) => {
 
     function mapLanguageToMonaco(lang) {
         const map = { python: "python", javascript: "javascript", js: "javascript",
-                      typescript: "typescript", java: "java", cpp: "cpp", "c++": "cpp" };
+                      typescript: "typescript", java: "java", cpp: "cpp", "c++": "cpp",
+                      csharp: "csharp", "c#": "csharp" };
         return map[(lang || "").toLowerCase()] || "plaintext";
     }
 
@@ -1455,7 +1456,7 @@ processor.onaudioprocess = (e) => {
 
         const metaEl = document.getElementById("problem-meta");
         metaEl.textContent = problem.difficulty;
-        metaEl.className = problem.difficulty === "medium" ? "medium" : "easy";
+        metaEl.className = ["medium", "hard"].includes(problem.difficulty) ? problem.difficulty : "easy";
 
         document.getElementById("problem-description").textContent = problem.description;
 
